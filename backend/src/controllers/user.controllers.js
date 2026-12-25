@@ -4,54 +4,100 @@ import {ApiResponse} from "../utils/ApiResponse.js"
 import { asyncHandler } from "../utils/asynchandler.js"
 import jwt from "jsonwebtoken";
 import crypto from "crypto"
+import cloudinary from "../utils/cloudinary.js";
+import { unlink } from "node:fs/promises";
+import sendEmail from "../utils/sendEmail.js";
+import mongoose from "mongoose";
 
-const registeruser=asyncHandler(async (req,res)=>{
 
-    const {username,email,password}=req.body
 
-    if(!username || !email || !password){
-        throw new Apierror(409, "Username or email already exists");
+
+
+const registeruser = asyncHandler(async (req, res) => {
+    try {
+        const { name, username, email, password } = req.body;
+
+        // Normalize user input
+        const normalizedName = name?.trim();
+        const normalizedUsername = username?.trim().toLowerCase();
+        const normalizedEmail = email?.trim().toLowerCase();
+
+        // Validate required fields
+        if (!normalizedName || !normalizedUsername || !normalizedEmail || !password) {
+            throw new Apierror(
+                400,
+                "Name, username, email and password are required"
+            );
+        }
+
+        // Check whether username or email already exists
+        const existeduser = await User.findOne({
+            $or: [
+                { username: normalizedUsername },
+                { email: normalizedEmail }
+            ]
+        });
+
+        if (existeduser) {
+            throw new Apierror(409, "Username or email already exists");
+        }
+
+        // Create new user
+        const newuser = await User.create({
+            name: normalizedName,
+            username: normalizedUsername,
+            email: normalizedEmail,
+            password
+        });
+
+        // Fetch user without sensitive fields
+        const createduser = await User.findById(newuser._id)
+            .select("-password -refreshToken -resetPasswordToken -resetPasswordExpiry");
+
+        if (!createduser) {
+            throw new Apierror(500, "Unable to retrieve the created user");
+        }
+
+        // Send response
+        return res.status(201).json(
+            new ApiResponse(
+                201,
+                createduser,
+                "User registered successfully"
+            )
+        );
+
+    } catch (error) {
+        if (error.code === 11000) {
+            throw new Apierror(409, "Username or email already exists");
+        }
+
+        throw error;
     }
-
-const existeduser = await User.findOne({
-    $or: [
-        { username },
-        { email }
-    ]
 });
-    if(existeduser){
-        throw new Apierror(404,"Username already existed")
-    }
 
-    const newuser=await User.create({username,email,password})
 
-    const createduser= await User.findById(newuser._id).select("-password")
 
-    if(!createduser){
-        throw new Apierror(404, "cannot find the User")
-    }
-
-    return res
-    .status(201)
-    .json(new ApiResponse(201, createduser, "User registered successfully"));
-
-})
 
 const loginuser = asyncHandler(async (req, res) => {
 
-    const { username, password } = req.body;
+    const { identifier, password } = req.body;
+    const normalizedIdentifier = identifier?.trim().toLowerCase();
 
-    if (!username || !password) {
-        throw new Apierror(400, "Username and password are required");
-    }
+if (!normalizedIdentifier || !password) {
+    throw new Apierror(400, "Identifier and password are required");
+}
 
-    const newuser = await User
-        .findOne({ username })
-        .select("+password");
+const newuser = await User.findOne({
+    $or: [
+        { email: normalizedIdentifier },
+        { username: normalizedIdentifier }
+    ]
+}).select("+password");
 
     if (!newuser) {
-        throw new Apierror(404, "User not found");
-    }
+    throw new Apierror(401, "Invalid credentials");
+}
 
     const checkuser = await newuser.isPasswordCorrect(password);
 
@@ -73,10 +119,11 @@ const loginuser = asyncHandler(async (req, res) => {
         .findById(newuser._id)
         .select("-password -refreshToken");
 
-    const options = {
-        httpOnly: true,
-        secure: true
-    };
+   const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax"
+};
 
     return res
         .status(200)
@@ -87,8 +134,6 @@ const loginuser = asyncHandler(async (req, res) => {
                 200,
                 {
                     user: loggedinuser,
-                    accessToken,
-                    refreshToken
                 },
                 "User logged in successfully"
             )
@@ -96,23 +141,29 @@ const loginuser = asyncHandler(async (req, res) => {
 });
 
 const refreshAccessToken= asyncHandler(async(req,res)=>{
-    const incomingRefreshToken = req.cookies?.refreshToken  || req.body.refreshToken;
+    const incomingRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
 
     if(!incomingRefreshToken){
         throw new Apierror(401,"No Refresh Token Found")
     }
 
-   const decoded = jwt.verify(
-    incomingRefreshToken,
-    process.env.REFRESH_TOKEN_SECRET
-);
+   let decoded;
+
+try {
+    decoded = jwt.verify(
+        incomingRefreshToken,
+        process.env.REFRESH_TOKEN_SECRET
+    );
+} catch (error) {
+    throw new Apierror(401, "Invalid or expired refresh token");
+}
 
     const user = await User.findById(decoded?.id);
     
 
-    if(!user ||incomingRefreshToken !== user.refreshToken){
-        throw new Apierror(401,"not tokens found")
-    }
+  if (!user || incomingRefreshToken !== user.refreshToken) {
+    throw new Apierror(401, "Invalid or expired refresh token");
+}
 
     const accessToken=user.generateAccessToken();
     const newrefreshToken=user.generateRefreshToken();
@@ -123,10 +174,11 @@ await user.save({
     validateBeforeSave: false
 });
 
-    const options={
-        httpOnly:true,
-        secure:true,
-    }
+    const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax"
+};
 
     return res
     .status(200)
@@ -135,10 +187,7 @@ await user.save({
     .json(
         new ApiResponse(
             200,
-            {
-                accessToken,
-                refreshToken: newrefreshToken
-            },
+            {},
             "Access token refreshed"
         )
     );
@@ -154,10 +203,11 @@ const logoutUser = asyncHandler(async(req,res)=>{
         }
     })
 
-    const options={
-        httpOnly:true,
-        secure:true,
-    }
+    const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax"
+};
 
     return res
     .status(200)
@@ -176,17 +226,24 @@ const getCurrentUser=asyncHandler(async(req,res)=>{
 const forgotPassword = asyncHandler(async (req, res) => {
 
     const { email } = req.body;
+    const normalizedEmail = email?.trim().toLowerCase();
 
-    if (!email) {
+    if (!normalizedEmail) {
         throw new Apierror(400, "Email is required");
     }
 
     // Find the user
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email: normalizedEmail });
 
-    if (!user) {
-        throw new Apierror(404, "User not found");
-    }
+if (!user) {
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            {},
+            "If the account exists, password reset instructions will be sent"
+        )
+    );
+}
 
     // 1. Create ORIGINAL reset token
     const resetToken = crypto
@@ -212,19 +269,37 @@ const forgotPassword = asyncHandler(async (req, res) => {
 
     // 4. Create reset link containing ORIGINAL token
     const resetLink =
-        `http://localhost:5173/reset-password/${resetToken}`;
+    `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+
+try {
+    await sendEmail(
+        normalizedEmail,
+        "Reset Your Connecto Password",
+        `
+            <h2>Password Reset Request</h2>
+            <p>You requested to reset your Connecto password.</p>
+            <p>Click the link below to reset your password:</p>
+            <a href="${resetLink}">Reset Password</a>
+            <p>This link expires in 15 minutes.</p>
+            <p>If you did not request this, please ignore this email.</p>
+        `
+    );
+} catch (error) {
+    console.log("Email sending failed:", error.message);
+}
+
 
     return res
-        .status(200)
-        .json(
-            new ApiResponse(
-                200,
-                {
-                    resetLink
-                },
-                "Reset link created"
-            )
-        );
+    .status(200)
+    .json(
+        new ApiResponse(
+            200,
+            process.env.NODE_ENV === "production"
+                ? {}
+                : { resetLink },
+            "If the account exists, password reset instructions will be sent"
+        )
+    );
 });
 
 const resetPassword = asyncHandler(async (req, res) => {
@@ -241,6 +316,12 @@ const resetPassword = asyncHandler(async (req, res) => {
             "Token and new password are required"
         );
     }
+    if (newPassword.length < 8) {
+    throw new Apierror(
+        400,
+        "Password must be at least 8 characters long"
+    );
+}
 
     // Hash ABC123 again
     const hashedToken = crypto
@@ -293,6 +374,12 @@ const changePassword=asyncHandler(async(req,res)=>{
     if(!oldPassword ||!newPassword ){
         throw new Apierror(400,"Enter your Password")
     }
+    if (newPassword.length < 8) {
+    throw new Apierror(
+        400,
+        "New password must be at least 8 characters long"
+    );
+}
 
     const user=await User.findById(req.user._id).select("+password");
 
@@ -306,58 +393,98 @@ const changePassword=asyncHandler(async(req,res)=>{
         throw new Apierror(400,"old password not correct");
     }
 
-    user.password=newPassword;
+     user.password = newPassword;
+user.refreshToken = undefined;
 
-    await user.save();
+await user.save();
 
     return res
     .status(200)
     .json(new ApiResponse(200,{},"password chnsaged successfully"))
 })
 
-const changeProfile=asyncHandler(async(req,res)=>{
-    const {name,username,bio} =req.body;
 
-    if(!name || !username || !bio){
-        throw new Apierror(400,"please enter the details")
-    }
+const changeProfile = asyncHandler(async (req, res) => {
 
-    const updateduser=await User.findByIdAndUpdate(
-        req.user._id,
-        {
-            $set:{
-                name,
-                username,
-                bio
-            }
-        },
-        {
-            new:true
+    try {
+        const { name, username, bio } = req.body;
+
+        const updateData = {};
+
+        if (name !== undefined) updateData.name = name;
+
+        if (username !== undefined) {
+            updateData.username = username.trim().toLowerCase();
         }
-    ).select("-password -refreshToken");
 
-    if(!updateduser){
-        throw new Apierror(400,"user not found")
+        if (username !== undefined && !updateData.username) {
+            throw new Apierror(400, "Username cannot be empty");
+        }
+
+        if (bio !== undefined) updateData.bio = bio;
+
+        if (Object.keys(updateData).length === 0) {
+            throw new Apierror(400, "No profile details provided");
+        }
+
+        if (username !== undefined) {
+            const existingUser = await User.findOne({
+                username: updateData.username,
+                _id: { $ne: req.user._id }
+            });
+
+            if (existingUser) {
+                throw new Apierror(409, "Username already exists");
+            }
+        }
+
+        const updateduser = await User.findByIdAndUpdate(
+            req.user._id,
+            { $set: updateData },
+            { new: true, runValidators: true }
+        ).select("-password -refreshToken");
+
+        if (!updateduser) {
+            throw new Apierror(404, "User not found");
+        }
+
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                updateduser,
+                "Profile updated successfully"
+            )
+        );
+
+    } catch (error) {
+
+        if (error.code === 11000) {
+            throw new Apierror(409, "Username already exists");
+        }
+
+        throw error;
     }
+});
 
-    return res
-    .status(200)
-    .json(
-        new ApiResponse(
-            200,
-            {},
-            "profile updated successfully"
-        )
-    )
-})
 
 const updateProfileImage = asyncHandler(async (req, res) => {
 
     if (!req.file) {
         throw new Apierror(400, "Profile image is required");
     }
+    const currentUser = await User.findById(req.user._id);
+    if (!currentUser) {
+    throw new Apierror(404, "User not found");
+}
 
-    const upload = await cloudinary.uploader.upload(req.file.path);
+const oldPublicId = currentUser.profileimagepublicid;
+let upload;
+
+try {
+    upload = await cloudinary.uploader.upload(req.file.path);
+} finally {
+    await unlink(req.file.path);
+}
 
     if (!upload) {
         throw new Apierror(500, "Failed to upload");
@@ -375,6 +502,16 @@ const updateProfileImage = asyncHandler(async (req, res) => {
             new: true
         }
     ).select("-password -refreshToken");
+    if (!updateduser) {
+    throw new Apierror(404, "User not found");
+}
+    if (oldPublicId) {
+    try {
+        await cloudinary.uploader.destroy(oldPublicId);
+    } catch (error) {
+        console.error("Old profile image deletion failed:", error);
+    }
+}
 
     return res
         .status(200)
@@ -391,9 +528,13 @@ const followUser = asyncHandler(async (req, res) => {
 
     // My ID
     const currentUserId = req.user._id;
+    
 
     // ID of the person I want to follow
     const targetUserId = req.params.userId;
+    if (!mongoose.Types.ObjectId.isValid(targetUserId)) {
+    throw new Apierror(400, "Invalid user ID");
+} 
 
     // Cannot follow yourself
     if (currentUserId.toString() === targetUserId) {
@@ -407,21 +548,37 @@ const followUser = asyncHandler(async (req, res) => {
     if (!targetUser) {
         throw new Apierror(404, "User not found");
     }
+    if (!currentUser) {
+    throw new Apierror(404, "Current user not found");
+}
 
     // Check if already following
-    if (currentUser.following.includes(targetUserId)) {
-        throw new Apierror(400, "You are already following this user");
-    }
+    if (currentUser.following.some(
+    id => id.toString() === targetUserId
+)) {
+    throw new Apierror(400, "You are already following this user");
+}
 
-    // Add target user's ID to my following
-    currentUser.following.push(targetUserId);
+   const session = await mongoose.startSession();
 
-    // Add my ID to target user's followers
-    targetUser.followers.push(currentUserId);
+try {
+    await session.withTransaction(async () => {
 
-    // Save both
-    await currentUser.save();
-    await targetUser.save();
+        await User.updateOne(
+            { _id: currentUserId },
+            { $addToSet: { following: targetUserId } },
+            { session }
+        );
+
+        await User.updateOne(
+            { _id: targetUserId },
+            { $addToSet: { followers: currentUserId } },
+            { session }
+        ); 
+    });
+} finally {
+    await session.endSession();
+}
 
     return res
         .status(200)
@@ -432,6 +589,66 @@ const followUser = asyncHandler(async (req, res) => {
                 "User followed successfully"
             )
         );
+});
+
+
+const unfollowUser = asyncHandler(async (req, res) => {
+
+    const { userId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+        throw new Apierror(400, "Invalid user ID");
+    }
+
+    if (req.user._id.toString() === userId) {
+        throw new Apierror(400, "You cannot unfollow yourself");
+    }
+
+    const currentUser = await User.findById(req.user._id);
+    const targetUser = await User.findById(userId);
+
+    if (!currentUser || !targetUser) {
+        throw new Apierror(404, "User not found");
+    }
+
+    const isFollowing = currentUser.following.some(
+        (id) => id.toString() === userId
+    );
+
+    if (!isFollowing) {
+        throw new Apierror(400, "You are not following this user");
+    }
+
+    const session = await mongoose.startSession();
+
+    try {
+        await session.withTransaction(async () => {
+
+            await User.findByIdAndUpdate(
+                req.user._id,
+                { $pull: { following: userId } },
+                { session }
+            );
+
+            await User.findByIdAndUpdate(
+                userId,
+                { $pull: { followers: req.user._id } },
+                { session }
+            );
+
+        });
+
+        return res.status(200).json(
+            new ApiResponse(
+                200,
+                {},
+                "User unfollowed successfully"
+            )
+        );
+
+    } finally {
+        await session.endSession();
+    }
 });
 
 
@@ -448,5 +665,7 @@ export {
     changeProfile,
     updateProfileImage,
     followUser,
+    unfollowUser,
 }
+
 

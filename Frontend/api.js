@@ -16,7 +16,7 @@
 // stored safely in an httpOnly cookie.
 // ======================================================
 
-const API_BASE_URL = "http://localhost:8000/api/v1";
+const API_BASE_URL = "http://localhost:7000/api/v1";
 
 
 // Connecto is now configured for your real backend.
@@ -119,7 +119,7 @@ const AuthAPI = {
     login: function(identifier, password, rememberMe) {
 
         return apiRequest(
-            "/auth/login",
+            "/user/login",
             {
                 method: "POST",
                 body: {
@@ -135,7 +135,7 @@ const AuthAPI = {
     register: function(data) {
 
         return apiRequest(
-            "/auth/register",
+            "/user/register",
             {
                 method: "POST",
                 body: data
