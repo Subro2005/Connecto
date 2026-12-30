@@ -29,7 +29,9 @@ const createStory = asyncHandler(async (req, res) => {
                 type: uploadedFile.resource_type === "video"
                     ? "video"
                     : "image"
-            }
+            },
+            caption: req.body.caption || "",
+            overlayText: req.body.overlayText || ""
         });
 
         return res.status(201).json(

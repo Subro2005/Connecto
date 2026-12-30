@@ -4,6 +4,7 @@ import {
     registeruser,
     loginuser,
     logoutUser,
+    getCurrentUser,
     refreshAccessToken,
     forgotPassword,
     resetPassword,
@@ -26,6 +27,7 @@ router.post("/forgot-password", forgotPassword);
 router.post("/reset-password/:token", resetPassword);
 
 // Protected routes
+router.get("/me", verifyJWT, getCurrentUser);
 router.post("/logout", verifyJWT, logoutUser);
 router.post("/change-password", verifyJWT, changePassword);
 router.patch("/change-profile", verifyJWT, changeProfile);

@@ -7,6 +7,7 @@ import crypto from "crypto"
 import cloudinary from "../utils/cloudinary.js";
 import { unlink } from "node:fs/promises";
 import sendEmail from "../utils/sendEmail.js";
+import { cookieOptions, setAuthCookies } from "../utils/cookies.js";
 import mongoose from "mongoose";
 
 
@@ -28,6 +29,18 @@ const registeruser = asyncHandler(async (req, res) => {
                 400,
                 "Name, username, email and password are required"
             );
+        }
+
+        if (password.length < 8) {
+            throw new Apierror(400, "Password must be at least 8 characters long");
+        }
+
+        if (!/^[a-z0-9._]{3,30}$/.test(normalizedUsername)) {
+            throw new Apierror(400, "Username must be 3-30 characters: letters, numbers, dot or underscore");
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            throw new Apierror(400, "Enter a valid email address");
         }
 
         // Check whether username or email already exists
@@ -81,7 +94,8 @@ const registeruser = asyncHandler(async (req, res) => {
 
 const loginuser = asyncHandler(async (req, res) => {
 
-    const { identifier, password } = req.body;
+    const { identifier, password, rememberMe } = req.body;
+    const remember = rememberMe === true;
     const normalizedIdentifier = identifier?.trim().toLowerCase();
 
 if (!normalizedIdentifier || !password) {
@@ -107,7 +121,7 @@ const newuser = await User.findOne({
 
 
     const accessToken = newuser.generateAccessToken();
-    const refreshToken = newuser.generateRefreshToken();
+    const refreshToken = newuser.generateRefreshToken(remember);
 
     newuser.refreshToken = refreshToken;
 
@@ -119,16 +133,10 @@ const newuser = await User.findOne({
         .findById(newuser._id)
         .select("-password -refreshToken");
 
-   const options = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax"
-};
+    setAuthCookies(res, accessToken, refreshToken, remember);
 
     return res
         .status(200)
-        .cookie("accessToken", accessToken, options)
-        .cookie("refreshToken", refreshToken, options)
         .json(
             new ApiResponse(
                 200,
@@ -166,7 +174,7 @@ try {
 }
 
     const accessToken=user.generateAccessToken();
-    const newrefreshToken=user.generateRefreshToken();
+    const newrefreshToken=user.generateRefreshToken(decoded.remember);
 
     user.refreshToken = newrefreshToken;
 
@@ -174,16 +182,10 @@ await user.save({
     validateBeforeSave: false
 });
 
-    const options = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax"
-};
+    setAuthCookies(res, accessToken, newrefreshToken, decoded.remember);
 
     return res
     .status(200)
-    .cookie("accessToken", accessToken, options)
-    .cookie("refreshToken", newrefreshToken, options)
     .json(
         new ApiResponse(
             200,
@@ -203,11 +205,7 @@ const logoutUser = asyncHandler(async(req,res)=>{
         }
     })
 
-    const options = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax"
-};
+    const options = cookieOptions();
 
     return res
     .status(200)
@@ -269,7 +267,7 @@ if (!user) {
 
     // 4. Create reset link containing ORIGINAL token
     const resetLink =
-    `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
+    `${process.env.FRONTEND_URL}/reset-password.html?token=${resetToken}`;
 
 try {
     await sendEmail(
@@ -286,6 +284,11 @@ try {
     );
 } catch (error) {
     console.log("Email sending failed:", error.message);
+
+    // Local testing only: print the link in the server terminal
+    if (process.env.NODE_ENV !== "production") {
+        console.log("Reset link:", resetLink);
+    }
 }
 
 
@@ -294,9 +297,7 @@ try {
     .json(
         new ApiResponse(
             200,
-            process.env.NODE_ENV === "production"
-                ? {}
-                : { resetLink },
+            {},
             "If the account exists, password reset instructions will be sent"
         )
     );
@@ -352,6 +353,8 @@ const resetPassword = asyncHandler(async (req, res) => {
     // Reset token cannot be used again
     user.resetPasswordToken = undefined;
     user.resetPasswordExpiry = undefined;
+    // Sign out existing sessions
+    user.refreshToken = undefined;
 
     // Your pre("save") hashes newPassword automatically
     await user.save();
@@ -411,7 +414,13 @@ const changeProfile = asyncHandler(async (req, res) => {
 
         const updateData = {};
 
-        if (name !== undefined) updateData.name = name;
+        if (name !== undefined) {
+            updateData.name = String(name).trim();
+
+            if (!updateData.name) {
+                throw new Apierror(400, "Name cannot be empty");
+            }
+        }
 
         if (username !== undefined) {
             updateData.username = username.trim().toLowerCase();
@@ -421,7 +430,17 @@ const changeProfile = asyncHandler(async (req, res) => {
             throw new Apierror(400, "Username cannot be empty");
         }
 
-        if (bio !== undefined) updateData.bio = bio;
+        if (username !== undefined && !/^[a-z0-9._]{3,30}$/.test(updateData.username)) {
+            throw new Apierror(400, "Username must be 3-30 characters: letters, numbers, dot or underscore");
+        }
+
+        if (bio !== undefined) {
+            updateData.bio = String(bio).trim();
+
+            if (updateData.bio.length > 160) {
+                throw new Apierror(400, "Bio must be 160 characters or less");
+            }
+        }
 
         if (Object.keys(updateData).length === 0) {
             throw new Apierror(400, "No profile details provided");
@@ -471,6 +490,10 @@ const updateProfileImage = asyncHandler(async (req, res) => {
 
     if (!req.file) {
         throw new Apierror(400, "Profile image is required");
+    }
+    if (!req.file.mimetype.startsWith("image/")) {
+        await unlink(req.file.path).catch(() => {});
+        throw new Apierror(400, "Profile image must be an image");
     }
     const currentUser = await User.findById(req.user._id);
     if (!currentUser) {
@@ -559,26 +582,15 @@ const followUser = asyncHandler(async (req, res) => {
     throw new Apierror(400, "You are already following this user");
 }
 
-   const session = await mongoose.startSession();
+    await User.updateOne(
+        { _id: currentUserId },
+        { $addToSet: { following: targetUserId } }
+    );
 
-try {
-    await session.withTransaction(async () => {
-
-        await User.updateOne(
-            { _id: currentUserId },
-            { $addToSet: { following: targetUserId } },
-            { session }
-        );
-
-        await User.updateOne(
-            { _id: targetUserId },
-            { $addToSet: { followers: currentUserId } },
-            { session }
-        ); 
-    });
-} finally {
-    await session.endSession();
-}
+    await User.updateOne(
+        { _id: targetUserId },
+        { $addToSet: { followers: currentUserId } }
+    );
 
     return res
         .status(200)
@@ -619,36 +631,19 @@ const unfollowUser = asyncHandler(async (req, res) => {
         throw new Apierror(400, "You are not following this user");
     }
 
-    const session = await mongoose.startSession();
+    await User.updateOne(
+        { _id: req.user._id },
+        { $pull: { following: userId } }
+    );
 
-    try {
-        await session.withTransaction(async () => {
+    await User.updateOne(
+        { _id: userId },
+        { $pull: { followers: req.user._id } }
+    );
 
-            await User.findByIdAndUpdate(
-                req.user._id,
-                { $pull: { following: userId } },
-                { session }
-            );
-
-            await User.findByIdAndUpdate(
-                userId,
-                { $pull: { followers: req.user._id } },
-                { session }
-            );
-
-        });
-
-        return res.status(200).json(
-            new ApiResponse(
-                200,
-                {},
-                "User unfollowed successfully"
-            )
-        );
-
-    } finally {
-        await session.endSession();
-    }
+    return res.status(200).json(
+        new ApiResponse(200, {}, "User unfollowed successfully")
+    );
 });
 
 

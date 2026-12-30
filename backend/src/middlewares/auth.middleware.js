@@ -2,7 +2,6 @@ import jwt from "jsonwebtoken";
 import { Apierror } from "../utils/Apierror.js";
 import { asyncHandler } from "../utils/asynchandler.js";
 import User from "../models/user.models.js";
-import { basename } from "node:path";
 
 const verifyJWT = asyncHandler(async (req, res, next) => {
 
@@ -12,10 +11,14 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
         throw new Apierror(401, "Unauthorized request");
     }
 
-    const decoded = jwt.verify(
-        token,
-        process.env.ACCESS_TOKEN_SECRET
-    );
+    let decoded;
+
+    try {
+        decoded = jwt.verify(token, process.env.ACCESS_TOKEN_SECRET);
+    } catch {
+        // 401 (not 500) lets the frontend refresh an expired token
+        throw new Apierror(401, "Invalid or expired access token");
+    }
 
     const user = await User.findById(decoded?.id)
         .select("-password -refreshToken");
@@ -30,5 +33,3 @@ const verifyJWT = asyncHandler(async (req, res, next) => {
 });
 
 export { verifyJWT };
-
- 

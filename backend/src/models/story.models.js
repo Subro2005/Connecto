@@ -31,6 +31,12 @@ const storySchema = new mongoose.Schema(
             default: ""
         },
 
+        overlayText: {
+            type: String,
+            trim: true,
+            default: ""
+        },
+
         expiresAt: {
             type: Date,
             default: () => new Date(Date.now() + 24 * 60 * 60 * 1000)

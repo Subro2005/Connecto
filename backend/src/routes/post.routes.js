@@ -7,7 +7,9 @@ import {
     getUserPosts,
     updatePost,
     deletePost,
-    toggleLike
+    toggleLike,
+    toggleSave,
+    getSavedPosts
 } from "../controllers/post.controllers.js";
 
 import { verifyJWT } from "../middlewares/auth.middleware.js";
@@ -28,5 +30,8 @@ router.get("/user/:userId", verifyJWT, getUserPosts);
 router.patch("/update/:postId", verifyJWT, updatePost);
 router.delete("/delete/:postId", verifyJWT, deletePost);
 router.post("/like/:postId", verifyJWT, toggleLike);
+
+router.get("/saved", verifyJWT, getSavedPosts);
+router.post("/save/:postId", verifyJWT, toggleSave);
 
 export default router;

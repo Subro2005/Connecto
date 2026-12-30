@@ -1,497 +1,120 @@
 // ======================================================
-// CONNECTO BACKEND API CONFIGURATION
-// ======================================================
-//
-// When your backend starts running, keep it on:
-// http://localhost:8000
-//
-// Your backend routes should start with:
-// /api/v1
-//
-// Example:
-// POST http://localhost:8000/api/v1/auth/login
-//
-// IMPORTANT:
-// credentials: "include" is used because your JWT can be
-// stored safely in an httpOnly cookie.
+// CONNECTO BACKEND API
 // ======================================================
 
-const API_BASE_URL = "http://localhost:7000/api/v1";
+// Wrapped so that only window.ConnectoAPI is global
+(function () {
 
+// Use the same host name as the page (localhost or 127.0.0.1).
+// If they differ, the browser does not send the login cookies.
+// For a deployed site, set window.CONNECTO_API_URL before this file.
+const API_BASE_URL =
+    window.CONNECTO_API_URL ||
+    "http://" + (window.location.hostname || "localhost") + ":7000/api/v1";
 
-// Connecto is now configured for your real backend.
-// MongoDB can be connected later on the backend side.
-const USE_BACKEND = true;
+let refreshPromise = null;
 
+async function sendRequest(endpoint, { method = "GET", body = null } = {}) {
+    const options = { method, credentials: "include", headers: {} };
 
-// ------------------------------------------------------
-// COMMON REQUEST FUNCTION
-// ------------------------------------------------------
-//
-// All frontend API calls go through this one function.
-// So later, if your backend URL changes, you only need
-// to change API_BASE_URL above.
-
-async function apiRequest(endpoint, options = {}) {
-
-    const {
-        method = "GET",
-        body = null,
-        headers = {}
-    } = options;
-
-
-    const requestOptions = {
-        method: method,
-
-        // Sends login cookies with every request.
-        credentials: "include",
-
-        headers: {
-            ...headers
-        }
-    };
-
-
-    // FormData is used for image/video uploads.
-    // Never manually set Content-Type for FormData.
     if (body instanceof FormData) {
-
-        requestOptions.body = body;
-
+        options.body = body;
     } else if (body !== null) {
-
-        requestOptions.headers["Content-Type"] =
-            "application/json";
-
-        requestOptions.body =
-            JSON.stringify(body);
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(body);
     }
-
-
-    let response;
 
     try {
-
-        response = await fetch(
-            API_BASE_URL + endpoint,
-            requestOptions
-        );
-
+        return await fetch(API_BASE_URL + endpoint, options);
     } catch (error) {
+        throw new Error("Cannot connect to Connecto backend. Make sure it is running on port 7000.");
+    }
+}
 
-        throw new Error(
-            "Cannot connect to Connecto backend. Make sure the backend server is running on port 8000."
-        );
+// One shared refresh, so parallel requests do not invalidate each other
+function refreshSession() {
+    refreshPromise = refreshPromise || sendRequest("/user/refresh-token", { method: "POST" })
+        .then((response) => response.ok)
+        .finally(() => { refreshPromise = null; });
+
+    return refreshPromise;
+}
+
+async function apiRequest(endpoint, options = {}) {
+    const isPublic = /^\/user\/(login|register|forgot-password|reset-password)/.test(endpoint);
+    let response = await sendRequest(endpoint, options);
+
+    if (response.status === 401 && !isPublic) {
+        if (await refreshSession()) {
+            response = await sendRequest(endpoint, options);
+        }
+
+        if (response.status === 401) {
+            window.location.href = "login.html";
+        }
     }
 
-
-    let data = {};
-
-    const contentType =
-        response.headers.get("content-type") || "";
-
-    if (contentType.includes("application/json")) {
-        data = await response.json();
-    }
-
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-
-        throw new Error(
-            data.message ||
-            "Something went wrong. Please try again."
-        );
+        throw new Error(data.message || "Something went wrong. Please try again.");
     }
-
 
     return data;
 }
 
+const get = (url) => apiRequest(url);
+const post = (url, body = null) => apiRequest(url, { method: "POST", body });
+const patch = (url, body) => apiRequest(url, { method: "PATCH", body });
 
-
-// ======================================================
-// AUTH APIs
-// ======================================================
+function formData(fields) {
+    const data = new FormData();
+    Object.entries(fields).forEach(([key, value]) => data.append(key, value));
+    return data;
+}
 
 const AuthAPI = {
-
-    login: function(identifier, password, rememberMe) {
-
-        return apiRequest(
-            "/user/login",
-            {
-                method: "POST",
-                body: {
-                    identifier,
-                    password,
-                    rememberMe
-                }
-            }
-        );
-    },
-
-
-    register: function(data) {
-
-        return apiRequest(
-            "/user/register",
-            {
-                method: "POST",
-                body: data
-            }
-        );
-    },
-
-
-    logout: function() {
-
-        return apiRequest(
-            "/auth/logout",
-            {
-                method: "POST"
-            }
-        );
-    },
-
-
-    forgotPassword: function(email) {
-
-        return apiRequest(
-            "/auth/forgot-password",
-            {
-                method: "POST",
-                body: {
-                    email
-                }
-            }
-        );
-    }
+    login: (identifier, password, rememberMe) => post("/user/login", { identifier, password, rememberMe }),
+    register: (data) => post("/user/register", data),
+    logout: () => post("/user/logout"),
+    forgotPassword: (email) => post("/user/forgot-password", { email }),
+    resetPassword: (token, newPassword) => post("/user/reset-password/" + encodeURIComponent(token), { newPassword })
 };
-
-
-
-// ======================================================
-// USER / PROFILE APIs
-// ======================================================
 
 const UserAPI = {
-
-    getMyProfile: function() {
-        return apiRequest("/users/me");
-    },
-
-
-    // First-time Connecto profile setup after the user has logged in.
-    // The backend should update the CURRENT logged-in user, not create a second user.
-    createMyProfile: function(name, username, bio) {
-
-        return apiRequest(
-            "/users/me",
-            {
-                method: "PATCH",
-                body: {
-                    name,
-                    username,
-                    bio
-                }
-            }
-        );
-    },
-
-
-    updateMyProfile: function(name, bio) {
-
-        return apiRequest(
-            "/users/me",
-            {
-                method: "PATCH",
-                body: {
-                    name,
-                    bio
-                }
-            }
-        );
-    },
-
-
-    updateProfileImage: function(file) {
-
-        const formData =
-            new FormData();
-
-        formData.append(
-            "profileImage",
-            file
-        );
-
-        return apiRequest(
-            "/users/me/profile-image",
-            {
-                method: "PATCH",
-                body: formData
-            }
-        );
-    },
-
-
-    searchUsers: function(query) {
-
-        return apiRequest(
-            "/users/search?query=" +
-            encodeURIComponent(query)
-        );
-    },
-
-
-    getUserProfile: function(userId) {
-
-        return apiRequest(
-            "/users/" + userId
-        );
-    },
-
-
-    followUser: function(userId) {
-
-        return apiRequest(
-            "/users/" + userId + "/follow",
-            {
-                method: "POST"
-            }
-        );
-    },
-
-
-    unfollowUser: function(userId) {
-
-        return apiRequest(
-            "/users/" + userId + "/follow",
-            {
-                method: "DELETE"
-            }
-        );
-    },
-
-
-    getSavedPosts: function() {
-
-        return apiRequest(
-            "/users/me/saved"
-        );
-    }
+    getMyProfile: () => get("/user/me"),
+    updateMyProfile: (changes) => patch("/user/change-profile", changes),
+    updateProfileImage: (file) => patch("/user/profile-image", formData({ profileImage: file })),
+    searchUsers: (query) => get("/search/users?query=" + encodeURIComponent(query)),
+    followUser: (id) => post("/user/follow/" + id),
+    unfollowUser: (id) => apiRequest("/user/unfollow/" + id, { method: "DELETE" })
 };
-
-
-
-// ======================================================
-// POST / REELS APIs
-// ======================================================
-//
-// IMPORTANT BACKEND DESIGN:
-//
-// Store image AND video in the same Post collection.
-//
-// mediaType = "image"
-//      -> Home
-//
-// mediaType = "video"
-//      -> Home + Reels
-//
-// Reels can simply request:
-// GET /posts?mediaType=video
-// ======================================================
 
 const PostAPI = {
-
-    getHomePosts: function() {
-
-        return apiRequest(
-            "/posts"
-        );
-    },
-
-
-    getReels: function() {
-
-        return apiRequest(
-            "/posts?mediaType=video"
-        );
-    },
-
-
-    createPost: function(file, caption) {
-
-        const formData =
-            new FormData();
-
-        // Your Multer middleware should use:
-        // upload.single("media")
-        formData.append(
-            "media",
-            file
-        );
-
-        formData.append(
-            "caption",
-            caption
-        );
-
-
-        return apiRequest(
-            "/posts",
-            {
-                method: "POST",
-                body: formData
-            }
-        );
-    },
-
-
-    toggleLike: function(postId) {
-
-        return apiRequest(
-            "/posts/" + postId + "/like",
-            {
-                method: "POST"
-            }
-        );
-    },
-
-
-    addComment: function(postId, text) {
-
-        return apiRequest(
-            "/posts/" + postId + "/comments",
-            {
-                method: "POST",
-                body: {
-                    text
-                }
-            }
-        );
-    },
-
-
-    getComments: function(postId) {
-
-        return apiRequest(
-            "/posts/" + postId + "/comments"
-        );
-    },
-
-
-    toggleSave: function(postId) {
-
-        return apiRequest(
-            "/posts/" + postId + "/save",
-            {
-                method: "POST"
-            }
-        );
-    }
+    getHomePosts: () => get("/post/feed"),
+    getUserPosts: (userId) => get("/post/user/" + userId),
+    getSavedPosts: () => get("/post/saved"),
+    getReels: () => get("/reels/random"),
+    createPost: (file, caption) => post("/post/create-post", formData({ images: file, caption })),
+    createReel: (file, caption) => post("/reels/create-reel", formData({ video: file, caption })),
+    toggleLike: (id) => post("/post/like/" + id),
+    toggleSave: (id) => post("/post/save/" + id),
+    addComment: (id, content) => post("/comment/" + id, { content }),
+    getComments: (id) => get("/comment/" + id)
 };
-
-
-
-// ======================================================
-// STORY APIs
-// ======================================================
 
 const StoryAPI = {
-
-    getStories: function() {
-
-        return apiRequest(
-            "/stories"
-        );
-    },
-
-
-    createStory: function(file, overlayText, caption) {
-
-        const formData =
-            new FormData();
-
-        // Backend Multer:
-        // upload.single("story")
-        formData.append(
-            "story",
-            file
-        );
-
-        formData.append(
-            "overlayText",
-            overlayText
-        );
-
-        formData.append(
-            "caption",
-            caption
-        );
-
-
-        return apiRequest(
-            "/stories",
-            {
-                method: "POST",
-                body: formData
-            }
-        );
-    }
+    getStories: () => get("/story/stories"),
+    createStory: (file, overlayText, caption) =>
+        post("/story/create-story", formData({ media: file, overlayText, caption }))
 };
-
-
-
-// ======================================================
-// MESSAGE APIs
-// ======================================================
 
 const MessageAPI = {
-
-    getFollowedUsers: function() {
-
-        return apiRequest(
-            "/messages/users"
-        );
-    },
-
-
-    getConversation: function(userId) {
-
-        return apiRequest(
-            "/messages/" + userId
-        );
-    },
-
-
-    sendMessage: function(userId, text) {
-
-        return apiRequest(
-            "/messages",
-            {
-                method: "POST",
-                body: {
-                    receiverId: userId,
-                    text
-                }
-            }
-        );
-    }
+    getChatUsers: () => get("/message/users"),
+    getConversation: (userId) => get("/message/" + userId),
+    sendMessage: (userId, text) => post("/message/" + userId, { text })
 };
 
+window.ConnectoAPI = { API_BASE_URL, apiRequest, AuthAPI, UserAPI, PostAPI, StoryAPI, MessageAPI };
 
-// ======================================================
-// MAKE API OBJECTS AVAILABLE TO OTHER JS FILES
-// ======================================================
-
-window.ConnectoAPI = {
-    API_BASE_URL,
-    USE_BACKEND,
-    apiRequest,
-    AuthAPI,
-    UserAPI,
-    PostAPI,
-    StoryAPI,
-    MessageAPI
-};
+})();

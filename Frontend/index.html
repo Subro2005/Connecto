@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -40,6 +41,11 @@
         <button class="createButton" onclick="openCreatePost()">
             <i class="fa-solid fa-plus"></i><span>Create</span>
         </button>
+
+        <button class="navButton" id="logoutButton" onclick="logoutUser()">
+    <i class="fa-solid fa-right-from-bracket"></i>
+    <span>Logout</span>
+</button>
     </aside>
 
 
@@ -53,7 +59,6 @@
                 <p>See what is happening today.</p>
             </div>
 
-            <!-- Fixed-size story area -->
             <div class="storyBar">
                 <div id="storiesList" class="stories">
 
@@ -69,7 +74,6 @@
                 </div>
             </div>
 
-            <!-- Uploaded posts -->
             <div id="postList" class="postList"></div>
 
             <div id="emptyHome" class="emptyState">
@@ -84,7 +88,6 @@
         <section id="reels" class="page hidden">
 
             <div class="reelsScreen">
-
                 <div id="reelsList" class="reelsList"></div>
 
                 <div id="noReelsMessage" class="emptyState">
@@ -92,7 +95,6 @@
                     <h3>No reels yet</h3>
                     <p>Upload video from Create</p>
                 </div>
-
             </div>
 
         </section>
@@ -103,7 +105,6 @@
 
             <div class="messageContainer">
 
-                <!-- LEFT: ONLY PEOPLE YOU FOLLOW -->
                 <aside class="messageUsersPanel">
 
                     <div class="messagePanelTitle">
@@ -119,8 +120,6 @@
 
                 </aside>
 
-
-                <!-- RIGHT: CHAT BOX -->
                 <div class="chatArea">
 
                     <div class="chatHeader" id="chatHeader">
@@ -175,7 +174,6 @@
 
             <div id="searchResults" class="searchResults"></div>
 
-
             <div class="recentSearchSection">
                 <div class="recentSearchTitle">
                     <h3>Recent searches</h3>
@@ -195,16 +193,21 @@
         <!-- PROFILE -->
         <section id="profile" class="page hidden">
 
-            <!-- Shown only for a newly logged-in user who has not made a profile yet. -->
             <div id="profileSetupState" class="profileSetupState">
                 <div class="profileSetupIcon">
                     <i class="fa-regular fa-user"></i>
                 </div>
-                <h2>Create your Connecto profile</h2>
-                <p>Add your name, username and bio so people can recognize you</p>
+
+                <h2>Complete your Connecto profile</h2>
+
+                <p>
+                    Your name and username are already saved.
+                    Add a bio to complete your profile.
+                </p>
+
                 <button class="profileSetupButton" type="button" onclick="openCreateAccount()">
                     <i class="fa-solid fa-user-plus"></i>
-                    Create Account
+                    Complete Profile
                 </button>
             </div>
 
@@ -213,14 +216,12 @@
 
                 <div class="profileInformation">
 
-                    <!-- PROFILE IMAGE -->
                     <div class="profilePhotoWrapper">
 
                         <div class="profilePhoto" id="profilePhoto">
                             SD
                         </div>
 
-                        <!-- SAME IDEA AS YOUR STORY + BUTTON -->
                         <button
                             class="profileAddButton"
                             onclick="openProfileImagePicker()"
@@ -238,25 +239,23 @@
 
                     </div>
 
-
                     <div>
                         <h1 id="profileDisplayName">Your Name</h1>
                         <p class="username" id="profileDisplayUsername">@username</p>
                         <p id="profileDisplayBio">Add a short bio to your Connecto profile.</p>
-                        <button class="editProfileButton" type="button" onclick="openEditProfile()"><i class="fa-solid fa-pen"></i> Edit Profile</button>
+
+                        <button class="editProfileButton" type="button" onclick="openEditProfile()">
+                            <i class="fa-solid fa-pen"></i> Edit Profile
+                        </button>
                     </div>
 
                 </div>
 
-
-                <!-- POST COUNT -->
                 <div class="profilePostCount">
                     <b id="postsCount">0</b>
                     <span>Posts</span>
                 </div>
 
-
-                <!-- FOLLOWERS + FOLLOWING RECTANGLE BAR -->
                 <div class="followStatsBar">
 
                     <div class="followStat">
@@ -288,6 +287,7 @@
 
                 <p id="noSavedMessage" class="profileEmpty hidden">No saved posts yet.</p>
             </div>
+
         </section>
 
     </main>
@@ -297,6 +297,7 @@
 <!-- STORY CREATOR -->
 <div id="storyModal" class="modal hidden">
     <div class="modalContent">
+
         <button class="closeButton" onclick="closeStoryCreator()">
             <i class="fa-solid fa-xmark"></i>
         </button>
@@ -320,6 +321,7 @@
         <button class="primaryButton" onclick="addStory()">
             Add Story
         </button>
+
     </div>
 </div>
 
@@ -327,6 +329,7 @@
 <!-- STORY VIEWER -->
 <div id="storyViewer" class="modal hidden">
     <div class="storyViewerContent">
+
         <button class="viewerClose" onclick="closeStoryViewer()">
             <i class="fa-solid fa-xmark"></i>
         </button>
@@ -335,6 +338,7 @@
         <img id="viewStoryImage" alt="Story">
         <div id="viewStoryOverlay" class="viewStoryOverlay"></div>
         <p id="viewStoryCaption"></p>
+
     </div>
 </div>
 
@@ -342,6 +346,7 @@
 <!-- CREATE POST / REEL -->
 <div id="createPostModal" class="modal hidden">
     <div class="modalContent">
+
         <button class="closeButton" onclick="closeCreatePost()">
             <i class="fa-solid fa-xmark"></i>
         </button>
@@ -358,6 +363,7 @@
         <button class="primaryButton" onclick="createPost()">
             Post
         </button>
+
     </div>
 </div>
 
@@ -365,6 +371,7 @@
 <!-- SHARE MENU -->
 <div id="shareModal" class="modal hidden">
     <div class="shareBox">
+
         <button class="closeButton" onclick="closeShareMenu()">
             <i class="fa-solid fa-xmark"></i>
         </button>
@@ -372,6 +379,7 @@
         <h2>Share Post</h2>
 
         <div class="shareOptions">
+
             <button onclick="shareTo('Facebook')">
                 <i class="fa-brands fa-facebook"></i>
                 Facebook
@@ -391,6 +399,7 @@
                 <i class="fa-solid fa-link"></i>
                 Copy Link
             </button>
+
         </div>
     </div>
 </div>
@@ -398,7 +407,9 @@
 
 <!-- FIRST-TIME PROFILE SETUP -->
 <div class="modal hidden" id="createAccountModal">
+
     <div class="createAccountCard">
+
         <button class="createAccountClose" type="button" onclick="closeCreateAccount()" aria-label="Close">
             <i class="fa-solid fa-xmark"></i>
         </button>
@@ -409,63 +420,74 @@
         </div>
 
         <div class="createAccountHero">
+
             <div class="createAccountAvatarPreview" id="createAccountAvatarPreview">
                 <i class="fa-regular fa-user"></i>
             </div>
+
             <div>
                 <span class="createAccountEyebrow">NEW PROFILE</span>
-                <h2>Create Account</h2>
-                <p>Set up your profile.</p>
+                <h2>Complete Your Profile</h2>
+                <p>Add a little information about yourself.</p>
             </div>
+
         </div>
 
         <div class="createAccountForm">
-            <label for="createAccountName">Name</label>
-            <div class="createAccountInputWrap">
-                <i class="fa-regular fa-user"></i>
-                <input id="createAccountName" type="text" maxlength="50" placeholder="Your full name" autocomplete="name">
-            </div>
-            <small id="createAccountNameError" class="createAccountError"></small>
-
-            <label for="createAccountUsername">Username</label>
-            <div class="createAccountInputWrap usernameInputWrap">
-                <span>@</span>
-                <input id="createAccountUsername" type="text" maxlength="30" placeholder="yourusername" autocomplete="username">
-            </div>
-            <small id="createAccountUsernameError" class="createAccountError"></small>
 
             <label for="createAccountBio">Bio <span>optional</span></label>
+
             <div class="createAccountBioWrap">
-                <textarea id="createAccountBio" maxlength="160" placeholder="Tell people a little about yourself..."></textarea>
+                <textarea
+                    id="createAccountBio"
+                    maxlength="160"
+                    placeholder="Tell people a little about yourself..."
+                ></textarea>
+
                 <span id="createAccountBioCount">0/160</span>
             </div>
+
             <small id="createAccountBioError" class="createAccountError"></small>
 
             <button class="createAccountSubmit" type="button" onclick="createProfileAccount()">
-                Create Account
+                Complete Profile
                 <i class="fa-solid fa-arrow-right"></i>
             </button>
+
         </div>
+
     </div>
 </div>
 
+
+<!-- EDIT PROFILE MODAL -->
+<div class="modal hidden" id="editProfileModal">
+    <div class="modalContent editProfileModalContent">
+
+        <div class="modalHeader">
+            <h2>Edit Profile</h2>
+
+            <button class="closeButton" type="button" onclick="closeEditProfile()">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <label class="editProfileLabel" for="editProfileName">Name</label>
+        <input id="editProfileName" class="editProfileInput" type="text" maxlength="50" placeholder="Your name">
+
+        <label class="editProfileLabel" for="editProfileBio">Bio</label>
+        <textarea id="editProfileBio" class="editProfileBio" maxlength="160" placeholder="Write your bio"></textarea>
+
+        <button class="primaryButton" type="button" onclick="saveProfileChanges()">
+            Save Changes
+        </button>
+
+    </div>
+</div>
+
+
 <script src="api.js"></script>
 <script src="script.js"></script>
-
-    <!-- Edit Profile Modal -->
-    <div class="modal hidden" id="editProfileModal">
-        <div class="modalContent editProfileModalContent">
-            <div class="modalHeader">
-                <h2>Edit Profile</h2>
-                <button class="closeButton" type="button" onclick="closeEditProfile()"><i class="fa-solid fa-xmark"></i></button>
-            </div>
-            <label class="editProfileLabel" for="editProfileName">Name</label>
-            <input id="editProfileName" class="editProfileInput" type="text" maxlength="50" placeholder="Your name">
-            <label class="editProfileLabel" for="editProfileBio">Bio</label>
-            <textarea id="editProfileBio" class="editProfileBio" maxlength="160" placeholder="Write your bio"></textarea>
-            <button class="primaryButton" type="button" onclick="saveProfileChanges()">Save Changes</button>
-        </div>
-    </div>
 
 </body>
 </html>

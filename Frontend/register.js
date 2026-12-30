@@ -13,8 +13,8 @@ registerForm.addEventListener("submit", async function(event) {
 
     message.classList.add("hidden");
 
-    if (!name || !username || !email || password.length < 6) {
-        message.textContent = "Name, username, email and password are required.";
+    if (!name || !username || !email || password.length < 8) {
+        message.textContent = "Fill in every field. The password needs at least 8 characters.";
         message.classList.remove("hidden");
         return;
     }

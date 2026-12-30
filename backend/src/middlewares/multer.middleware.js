@@ -1,8 +1,10 @@
-
 import multer from "multer";
+import os from "node:os";
+import { Apierror } from "../utils/Apierror.js";
 
 const upload = multer({
-    dest: "public/temp",
+    // Outside the project, so Live Server does not reload the page on upload
+    dest: os.tmpdir(),
     limits: {
         fileSize: 50 * 1024 * 1024
     },
@@ -13,7 +15,7 @@ const upload = multer({
         ) {
             cb(null, true);
         } else {
-            cb(new Error("Only images and videos are allowed"), false);
+            cb(new Apierror(400, "Only images and videos are allowed"), false);
         }
     }
 });

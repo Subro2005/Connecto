@@ -5,6 +5,7 @@ import {ApiResponse} from "../utils/ApiResponse.js";
 import {asyncHandler} from "../utils/asynchandler.js";
 import cloudinary from "../utils/cloudinary.js";
 import { unlink } from "node:fs/promises";
+import { serializePosts } from "../utils/serializePosts.js";
 
 
 const createReel = asyncHandler(async (req, res) => {
@@ -15,13 +16,18 @@ const createReel = asyncHandler(async (req, res) => {
         throw new Apierror(400, "Please upload a video");
     }
 
+    if (!req.file.mimetype.startsWith("video/")) {
+        await unlink(req.file.path).catch(() => {});
+        throw new Apierror(400, "Reels accept videos only");
+    }
+
     let uploadedVideo;
 
     try {
         uploadedVideo = await cloudinary.uploader.upload(
             req.file.path,
             {
-                folder: "public/temp",
+                folder: "Connecto/reels",
                 resource_type: "video"
             }
         );
@@ -128,7 +134,7 @@ const getRandomReels = asyncHandler(async (req, res) => {
     return res.status(200).json(
         new ApiResponse(
             200,
-            populatedReels,
+            await serializePosts(populatedReels, req.user),
             "Random reels fetched successfully"
         )
     );

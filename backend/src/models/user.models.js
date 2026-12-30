@@ -91,6 +91,19 @@ const userSchema = new mongoose.Schema(
 );
 
 
+// Never send secrets to the browser
+userSchema.set("toJSON", {
+  transform: (doc, ret) => {
+    delete ret.password;
+    delete ret.refreshToken;
+    delete ret.resetPasswordToken;
+    delete ret.resetPasswordExpiry;
+    delete ret.profileimagepublicid;
+    return ret;
+  },
+});
+
+
 // Hash password before saving
 userSchema.pre("save", async function () {
 
@@ -133,11 +146,12 @@ userSchema.methods.generateAccessToken = function () {
 
 
 // Generate Refresh Token
-userSchema.methods.generateRefreshToken = function () {
+userSchema.methods.generateRefreshToken = function (remember = false) {
 
   return jwt.sign(
     {
       id: this._id,
+      remember,
     },
 
     process.env.REFRESH_TOKEN_SECRET,

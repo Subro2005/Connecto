@@ -56,14 +56,6 @@ loginForm.addEventListener(
 
             valid = false;
 
-        } else if (password.length < 6) {
-
-            document
-                .getElementById("passwordError")
-                .textContent =
-                "Password must contain at least 6 characters.";
-
-            valid = false;
         }
 
 
@@ -270,7 +262,7 @@ async function submitForgotPassword() {
 
 
         message.textContent =
-            "Password reset instructions have been sent.";
+            "If the account exists, reset instructions have been sent.";
 
         message.classList.add(
             "success"
