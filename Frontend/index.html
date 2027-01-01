@@ -212,7 +212,13 @@
             </div>
 
             <div id="profileCard" class="profileCard hidden">
-                <div class="coverPhoto"></div>
+                <div class="coverPhoto" id="coverPhoto">
+                    <img id="coverImage" class="hidden" alt="Profile background">
+                    <button type="button" class="coverAddButton" onclick="document.getElementById('coverImageInput').click()" title="Add background photo">
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                    <input type="file" id="coverImageInput" accept="image/*" hidden>
+                </div>
 
                 <div class="profileInformation">
 
@@ -296,31 +302,44 @@
 
 <!-- STORY CREATOR -->
 <div id="storyModal" class="modal hidden">
-    <div class="modalContent">
+    <div class="modalContent storyCreator">
 
         <button class="closeButton" onclick="closeStoryCreator()">
             <i class="fa-solid fa-xmark"></i>
         </button>
 
         <h2>Create Story</h2>
+        <p class="muted" id="storyStepLabel"></p>
 
-        <button class="chooseFileButton" onclick="chooseStoryPhoto()">
-            <i class="fa-regular fa-image"></i> Select Photo
+        <button id="storyChoose" class="chooseFileButton" onclick="chooseStoryPhoto()">
+            <i class="fa-regular fa-image"></i> Select Photo or Video
         </button>
 
-        <input type="file" id="storyInput" accept="image/*" hidden>
+        <input type="file" id="storyInput" accept="image/*,video/*" hidden>
 
-        <div id="storyPreviewBox" class="storyPreviewBox hidden">
-            <img id="storyPreviewImage" alt="Story preview">
-            <div id="storyOverlayPreview" class="storyOverlayPreview"></div>
+        <div id="storyPreviewBox" class="storyFitBox storyPreviewBox hidden">
+            <div id="storyPreviewStage" class="storyStage">
+                <img id="storyPreviewImage" class="hidden" alt="Story preview">
+                <video id="storyPreviewVideo" class="hidden" muted loop playsinline></video>
+                <div id="storyOverlayPreview" class="storyText storyTextMovable"></div>
+            </div>
         </div>
 
-        <input type="text" id="storyOverlayText" placeholder="Write text over the picture" oninput="updateStoryOverlay()">
-        <input type="text" id="storyCaption" placeholder="Story caption">
+        <div class="storyStep hidden" data-step="2">
+            <label for="storyMusic">Add music (optional)</label>
+            <input type="file" id="storyMusic" accept="audio/*">
+            <audio id="storyMusicPreview" class="hidden" controls></audio>
+        </div>
 
-        <button class="primaryButton" onclick="addStory()">
-            Add Story
-        </button>
+        <div class="storyStep hidden" data-step="3">
+            <input type="text" id="storyOverlayText" placeholder="Write text over it (optional)" maxlength="120" oninput="updateStoryOverlay()">
+            <p class="muted">Drag the text to move it.</p>
+        </div>
+
+        <div class="storyStepButtons">
+            <button id="storyBack" class="chooseFileButton hidden" onclick="showStoryStep(storyStep - 1)">Back</button>
+            <button id="storyNext" class="primaryButton" onclick="nextStoryStep()">Next</button>
+        </div>
 
     </div>
 </div>
@@ -328,16 +347,49 @@
 
 <!-- STORY VIEWER -->
 <div id="storyViewer" class="modal hidden">
+    <button type="button" class="viewerClose" onclick="closeStoryViewer()" title="Close">
+        <i class="fa-solid fa-xmark"></i>
+    </button>
+
     <div class="storyViewerContent">
 
-        <button class="viewerClose" onclick="closeStoryViewer()">
-            <i class="fa-solid fa-xmark"></i>
-        </button>
+        <div id="viewerMedia" class="storyFitBox viewerMedia">
+            <div id="viewerStage" class="storyStage">
+                <img id="viewStoryImage" alt="Story">
+                <video id="viewStoryVideo" class="hidden" playsinline></video>
+                <div id="viewStoryOverlay" class="storyText"></div>
+            </div>
+        </div>
 
-        <div id="viewerUsername" class="viewerUsername"></div>
-        <img id="viewStoryImage" alt="Story">
-        <div id="viewStoryOverlay" class="viewStoryOverlay"></div>
-        <p id="viewStoryCaption"></p>
+        <div class="viewerTop">
+            <div id="viewerProgress" class="viewerProgress"></div>
+            <div class="viewerHeader">
+                <div id="viewerAvatar" class="viewerAvatar"></div>
+                <div class="viewerName">
+                    <div><span id="viewerUsername" class="viewerUsername"></span> <span id="viewerTime" class="viewerTime"></span></div>
+                    <div id="viewerMusicLabel" class="viewerMusicLabel hidden"><i class="fa-solid fa-music"></i> Music</div>
+                </div>
+                <button type="button" id="storyMuteButton" class="viewerControl"></button>
+                <button type="button" id="storyPauseButton" class="viewerControl"></button>
+                <button type="button" id="storyMenuButton" class="viewerControl" title="More options">
+                    <i class="fa-solid fa-ellipsis"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="viewerBottom">
+            <p id="viewStoryCaption" class="viewerCaption"></p>
+            <div id="storyToast" class="storyToast hidden">Reply sent to Messages</div>
+            <div class="viewerFooter">
+                <form id="storyReplyForm" class="storyReplyForm">
+                    <input type="text" id="storyReplyInput" maxlength="500" autocomplete="off">
+                    <button type="submit">Send</button>
+                </form>
+                <p id="storyOwnNote" class="storyOwnNote hidden">Replies to your story arrive in Messages</p>
+                <button type="button" id="storyLikeButton" class="storyLikeButton" title="Like"></button>
+                <button type="button" id="storyShareButton" class="storyLikeButton" title="Share"></button>
+            </div>
+        </div>
 
     </div>
 </div>
@@ -365,6 +417,20 @@
         </button>
 
     </div>
+</div>
+
+
+<!-- PROFILE POST VIEWER (kept before the share menu so sharing opens on top) -->
+<div id="postViewer" class="modal hidden">
+    <div class="postViewerContent">
+        <div id="postViewerBody"></div>
+    </div>
+</div>
+
+
+<!-- THREE-DOT MENU -->
+<div id="actionMenu" class="modal hidden">
+    <div id="actionMenuList" class="actionMenuList"></div>
 </div>
 
 

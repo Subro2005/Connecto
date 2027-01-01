@@ -37,6 +37,22 @@ const storySchema = new mongoose.Schema(
             default: ""
         },
 
+        // Position of the text, in percent of the photo/video
+        textX: { type: Number, min: 0, max: 100, default: 50 },
+        textY: { type: Number, min: 0, max: 100, default: 50 },
+
+        music: {
+            url: { type: String, default: "" },
+            publicId: { type: String, default: "" }
+        },
+
+        likes: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "user"
+            }
+        ],
+
         expiresAt: {
             type: Date,
             default: () => new Date(Date.now() + 24 * 60 * 60 * 1000)

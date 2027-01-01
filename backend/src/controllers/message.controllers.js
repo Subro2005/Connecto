@@ -15,12 +15,13 @@ const findOtherUser = async (userId, me) => {
     }
 };
 
-// People I follow, plus people who have messaged me
+// People I follow, plus people I have exchanged messages with
 const getChatUsers = asyncHandler(async (req, res) => {
     const senders = await Message.distinct("sender", { receiver: req.user._id });
+    const receivers = await Message.distinct("receiver", { sender: req.user._id });
 
     const users = await User.find({
-        _id: { $in: [...req.user.following, ...senders] }
+        _id: { $in: [...req.user.following, ...senders, ...receivers] }
     }).select("name username profileimage");
 
     return res.status(200).json(new ApiResponse(200, users, "Chat users fetched"));

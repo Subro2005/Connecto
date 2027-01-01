@@ -23,8 +23,20 @@ function el(tag, className, text) {
     return element;
 }
 
+// Drawn icons for Like, Comment, Share and Save
+const ICON_PATHS = {
+    heart: "M12 20.5s-8.5-5-8.5-11.3A4.6 4.6 0 0 1 12 6.6a4.6 4.6 0 0 1 8.5 2.6c0 6.3-8.5 11.3-8.5 11.3z",
+    comment: "M20.5 11.6a8.4 8.4 0 0 1-12.3 7.5L3.5 20.5l1.5-4.6a8.4 8.4 0 1 1 15.5-4.3z",
+    "paper-plane": "M21.5 2.5 2.5 9.8l7.8 3.9 3.9 7.8zM10.3 13.7 21.5 2.5",
+    bookmark: "M6 3.5h12v17l-6-4.6-6 4.6z"
+};
+
 function icon(name, style = "solid") {
-    return el("i", "fa-" + style + " fa-" + name);
+    if (!ICON_PATHS[name]) return el("i", "fa-" + style + " fa-" + name);
+
+    const element = el("i", "uiIcon" + (style === "solid" && name !== "paper-plane" && name !== "comment" ? " uiIconFilled" : ""));
+    element.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICON_PATHS[name] + '"/></svg>';
+    return element;
 }
 
 function initials(user) {
@@ -101,36 +113,163 @@ function showPage(pageName) {
 // STORIES
 // ======================================================
 
-function openStoryCreator() { $("storyModal").classList.remove("hidden"); }
-function closeStoryCreator() { $("storyModal").classList.add("hidden"); }
+const PHOTO_SECONDS = 7;
+const MAX_VIDEO_SECONDS = 30;
+
+let storyStep = 1;
+let storyFile = null;
+let storyTextPosition = { x: 50, y: 50 };
+
+// Sizes the stage to the photo/video, so text keeps the same place on every screen
+function fitStage(box, stage, media) {
+    const width = media.videoWidth || media.naturalWidth;
+    const height = media.videoHeight || media.naturalHeight;
+    if (!width || !height || !box.clientWidth) return;
+
+    const scale = Math.min(box.clientWidth / width, box.clientHeight / height);
+    stage.style.width = width * scale + "px";
+    stage.style.height = height * scale + "px";
+    stage.style.fontSize = Math.max(14, width * scale * 0.065) + "px";
+}
+
+function placeText(element, x, y) {
+    element.style.left = x + "%";
+    element.style.top = y + "%";
+}
+
+function fitPreview() {
+    const media = storyFile?.type.startsWith("video/") ? $("storyPreviewVideo") : $("storyPreviewImage");
+    fitStage($("storyPreviewBox"), $("storyPreviewStage"), media);
+}
+
+$("storyPreviewImage").addEventListener("load", fitPreview);
+$("storyPreviewVideo").addEventListener("loadedmetadata", () => {
+    if ($("storyPreviewVideo").duration > MAX_VIDEO_SECONDS + 1) {
+        alert("Story videos can be up to " + MAX_VIDEO_SECONDS + " seconds.");
+        clearStoryForm();
+        return;
+    }
+    fitPreview();
+});
+
+function openStoryCreator() {
+    clearStoryForm();
+    $("storyModal").classList.remove("hidden");
+}
+
+function closeStoryCreator() {
+    $("storyModal").classList.add("hidden");
+    clearStoryForm();
+}
+
 function chooseStoryPhoto() { $("storyInput").click(); }
 function updateStoryOverlay() { $("storyOverlayPreview").textContent = $("storyOverlayText").value; }
+
+function showStoryStep(step) {
+    storyStep = step;
+
+    const labels = ["Step 1 of 3: choose a photo or video", "Step 2 of 3: music", "Step 3 of 3: text"];
+    $("storyStepLabel").textContent = labels[step - 1];
+    document.querySelectorAll(".storyStep").forEach((part) =>
+        part.classList.toggle("hidden", Number(part.dataset.step) !== step));
+    $("storyChoose").classList.toggle("hidden", step !== 1);
+    $("storyBack").classList.toggle("hidden", step === 1);
+    $("storyNext").textContent = step === 3 ? "Upload" : "Next";
+}
+
+function nextStoryStep() {
+    if (!storyFile) return alert("Please select a photo or video.");
+    if (storyStep < 3) return showStoryStep(storyStep + 1);
+    addStory();
+}
 
 $("storyInput").addEventListener("change", function () {
     const file = this.files[0];
     if (!file) return;
-    $("storyPreviewImage").src = URL.createObjectURL(file);
+
+    if (file.size > 50 * 1024 * 1024) {
+        this.value = "";
+        return alert("The file must be 50 MB or smaller.");
+    }
+
+    storyFile = file;
+    const isVideo = file.type.startsWith("video/");
+    const media = isVideo ? $("storyPreviewVideo") : $("storyPreviewImage");
+
+    $("storyPreviewImage").classList.toggle("hidden", isVideo);
+    $("storyPreviewVideo").classList.toggle("hidden", !isVideo);
     $("storyPreviewBox").classList.remove("hidden");
+    media.src = URL.createObjectURL(file);
+    if (isVideo) media.play().catch(() => {});
 });
 
-function addStory() {
-    const file = $("storyInput").files[0];
-    if (!file) return alert("Please select a photo.");
+$("storyMusic").addEventListener("change", function () {
+    const file = this.files[0];
+    const preview = $("storyMusicPreview");
 
-    run(document.querySelector("#storyModal .primaryButton"), async () => {
-        await StoryAPI.createStory(file, $("storyOverlayText").value, $("storyCaption").value);
-        clearStoryForm();
-        closeStoryCreator();
-        await loadStories();
+    preview.classList.toggle("hidden", !file);
+    if (file) preview.src = URL.createObjectURL(file);
+    else preview.removeAttribute("src");
+});
+
+// Drag the story text to move it
+(function setupMovableText() {
+    const text = $("storyOverlayPreview");
+
+    const move = (event) => {
+        const rect = $("storyPreviewStage").getBoundingClientRect();
+        const clamp = (value) => Math.min(95, Math.max(5, value));
+        storyTextPosition = {
+            x: clamp((event.clientX - rect.left) / rect.width * 100),
+            y: clamp((event.clientY - rect.top) / rect.height * 100)
+        };
+        placeText(text, storyTextPosition.x, storyTextPosition.y);
+    };
+
+    text.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        text.setPointerCapture(event.pointerId);
+    });
+    text.addEventListener("pointermove", (event) => {
+        if (text.hasPointerCapture(event.pointerId)) move(event);
+    });
+})();
+
+function addStory() {
+    const button = $("storyNext");
+
+    run(button, async () => {
+        button.textContent = "Uploading...";
+
+        try {
+            await StoryAPI.createStory({
+                media: storyFile,
+                music: $("storyMusic").files[0],
+                overlayText: $("storyOverlayText").value,
+                textX: storyTextPosition.x,
+                textY: storyTextPosition.y
+            });
+            closeStoryCreator();
+            await loadStories();
+        } finally {
+            button.textContent = storyStep === 3 ? "Upload" : "Next";
+        }
     });
 }
 
 function clearStoryForm() {
-    $("storyInput").value = "";
-    $("storyOverlayText").value = "";
-    $("storyCaption").value = "";
+    storyFile = null;
+    storyTextPosition = { x: 50, y: 50 };
+    ["storyInput", "storyMusic", "storyOverlayText"].forEach((id) => { $(id).value = ""; });
+    ["storyPreviewImage", "storyPreviewVideo", "storyMusicPreview"].forEach((id) => {
+        $(id).pause?.();
+        $(id).removeAttribute("src");
+        $(id).classList.add("hidden");
+    });
     $("storyOverlayPreview").textContent = "";
+    placeText($("storyOverlayPreview"), 50, 50);
     $("storyPreviewBox").classList.add("hidden");
+    showStoryStep(1);
 }
 
 async function loadStories() {
@@ -139,7 +278,7 @@ async function loadStories() {
 
     // One circle per user, oldest story first
     [...data].reverse().forEach((story) => {
-        if (!story.owner || story.media.type !== "image") return;
+        if (!story.owner) return;
 
         if (!groups.has(story.owner._id)) {
             groups.set(story.owner._id, { ...story.owner, stories: [] });
@@ -156,11 +295,21 @@ function storyCircle(group, label) {
     const item = el("div", "storyItem");
     const ring = el("div", "storyRing");
     const circle = el("div", "storyCircle");
-    const image = el("img");
+    const latest = group.stories[group.stories.length - 1].media;
 
-    image.src = group.stories[group.stories.length - 1].media.url;
-    image.alt = label + " story";
-    circle.appendChild(image);
+    if (latest.type === "video") {
+        const video = el("video");
+        video.src = latest.url;
+        video.muted = true;
+        video.preload = "metadata";
+        circle.appendChild(video);
+    } else {
+        const image = el("img");
+        image.src = latest.url;
+        image.alt = label + " story";
+        circle.appendChild(image);
+    }
+
     ring.appendChild(circle);
     ring.onclick = () => openStories(group);
     item.append(ring, el("p", "", label));
@@ -168,68 +317,297 @@ function storyCircle(group, label) {
     return item;
 }
 
-function displayStories() {
-    const list = $("storiesList");
-    list.innerHTML = "";
-
+// My circle always shows my profile picture
+function myStoryCircle() {
     const mine = storyGroups.find((group) => group._id === me?._id);
-    let item;
-
-    if (mine) {
-        item = storyCircle(mine, "Your Story");
-    } else {
-        item = el("div", "storyItem");
-        const ring = el("div", "storyRing");
-        const circle = el("div", "storyCircle yourStoryDefault");
-        circle.appendChild(icon("user", "regular"));
-        ring.appendChild(circle);
-        ring.onclick = openStoryCreator;
-        item.append(ring, el("p", "", "Your Story"));
-    }
-
+    const item = el("div", "storyItem");
     const wrapper = el("div", "currentStoryWrapper");
+    const ring = el("div", mine ? "storyRing" : "storyRing noStory");
+    const circle = el("div", "storyCircle yourStoryDefault");
     const addButton = el("button", "storyAddBadge");
+
+    fillAvatar(circle, me);
+    ring.appendChild(circle);
+    ring.onclick = mine ? () => openStories(mine) : openStoryCreator;
     addButton.title = "Add story";
     addButton.appendChild(icon("plus"));
     addButton.onclick = openStoryCreator;
-    wrapper.append(item.firstChild, addButton);
-    item.prepend(wrapper);
-    list.appendChild(item);
+    wrapper.append(ring, addButton);
+    item.append(wrapper, el("p", "", "Your Story"));
+
+    return item;
+}
+
+function displayStories() {
+    const list = $("storiesList");
+    list.innerHTML = "";
+    list.appendChild(myStoryCircle());
 
     storyGroups
         .filter((group) => group._id !== me?._id)
         .forEach((group) => list.appendChild(storyCircle(group, group.username)));
 }
 
+
+// ---------------- Story viewer ----------------
+
+const storyMusic = new Audio();
+let storyTimer = null;
+let storyElapsed = 0;
+let storyLastTick = 0;
+let storyPaused = false;
+let storyMuted = false;
+
+function timeAgo(date) {
+    const minutes = Math.max(1, Math.floor((Date.now() - new Date(date)) / 60000));
+    return minutes < 60 ? minutes + "m" : Math.floor(minutes / 60) + "h";
+}
+
+function drawStoryControls() {
+    $("storyMuteButton").replaceChildren(icon(storyMuted ? "volume-xmark" : "volume-high"));
+    $("storyMuteButton").title = storyMuted ? "Turn sound on" : "Turn sound off";
+    $("storyPauseButton").replaceChildren(icon(storyPaused ? "play" : "pause"));
+    $("storyPauseButton").title = storyPaused ? "Play" : "Pause";
+
+    const story = currentStory();
+    storyMusic.muted = storyMuted;
+    $("viewStoryVideo").muted = storyMuted || Boolean(story?.music?.url);
+}
+
+// The story waits while paused, while replying, or while a menu is open
+function storyHeld() {
+    return storyPaused
+        || document.activeElement === $("storyReplyInput")
+        || $("storyReplyInput").value !== ""
+        || !$("actionMenu").classList.contains("hidden")
+        || !$("shareModal").classList.contains("hidden");
+}
+
 function openStories(group) {
     openedStoryUser = group;
     openedStoryIndex = 0;
+    $("storyViewer").classList.remove("hidden");
+    document.querySelectorAll("#postList video").forEach((video) => video.pause());
     showOpenedStory();
 }
 
-function showOpenedStory() {
-    const story = openedStoryUser.stories[openedStoryIndex];
-
-    $("viewStoryImage").src = story.media.url;
-    $("viewStoryOverlay").textContent = story.overlayText || "";
-    $("viewStoryCaption").textContent = story.caption || "";
-    $("viewerUsername").textContent = openedStoryUser.username;
-    $("storyViewer").classList.remove("hidden");
+function currentStory() {
+    return openedStoryUser?.stories[openedStoryIndex];
 }
 
-$("viewStoryImage").addEventListener("click", () => {
-    if (!openedStoryUser) return;
+function currentStoryMedia() {
+    return currentStory().media.type === "video" ? $("viewStoryVideo") : $("viewStoryImage");
+}
 
+function fitViewer() {
+    if (openedStoryUser) fitStage($("viewerMedia"), $("viewerStage"), currentStoryMedia());
+}
+
+$("viewStoryImage").addEventListener("load", fitViewer);
+$("viewStoryVideo").addEventListener("loadedmetadata", fitViewer);
+window.addEventListener("resize", () => { fitViewer(); fitPreview(); });
+
+function playStoryMedia() {
+    const story = currentStory();
+    const video = $("viewStoryVideo");
+
+    if (story.media.type === "video") {
+        video.play().catch(() => {
+            // The browser blocked sound: play silently and show it on the button
+            if (!story.music?.url) {
+                storyMuted = true;
+                drawStoryControls();
+            }
+            video.muted = true;
+            video.play().catch(() => {});
+        });
+    }
+    if (story.music?.url) storyMusic.play().catch(() => {});
+}
+
+function stopStory() {
+    cancelAnimationFrame(storyTimer);
+    $("viewStoryVideo").pause();
+    storyMusic.pause();
+}
+
+function showOpenedStory() {
+    stopStory();
+
+    const story = currentStory();
+    const isVideo = story.media.type === "video";
+    const own = openedStoryUser._id === me._id;
+    const video = $("viewStoryVideo");
+
+    $("viewStoryImage").classList.toggle("hidden", isVideo);
+    video.classList.toggle("hidden", !isVideo);
+
+    if (isVideo) {
+        video.src = story.media.url;
+    } else {
+        video.removeAttribute("src");
+        $("viewStoryImage").src = story.media.url;
+    }
+
+    if (story.music?.url) storyMusic.src = story.music.url;
+    else storyMusic.removeAttribute("src");
+
+    $("viewStoryOverlay").textContent = story.overlayText || "";
+    placeText($("viewStoryOverlay"), story.textX ?? 50, story.textY ?? 50);
+    $("viewStoryCaption").textContent = story.caption || "";
+    $("viewerUsername").textContent = openedStoryUser.username;
+    fillAvatar($("viewerAvatar"), openedStoryUser);
+    fitViewer();
+
+    $("storyReplyInput").value = "";
+    $("storyReplyInput").placeholder = "Reply to " + openedStoryUser.username + "...";
+    $("storyReplyForm").classList.toggle("hidden", own);
+    $("storyOwnNote").classList.toggle("hidden", !own);
+    $("storyToast").classList.add("hidden");
+    $("viewerTime").textContent = timeAgo(story.createdAt);
+    $("viewerMusicLabel").classList.toggle("hidden", !story.music?.url);
+    $("storyShareButton").replaceChildren(icon("paper-plane", "regular"));
+    storyPaused = false;
+    drawStoryControls();
+    drawStoryLike();
+
+    $("viewerProgress").replaceChildren(...openedStoryUser.stories.map((_, index) => {
+        const bar = el("div", "progressSegment");
+        const fill = el("div", "progressFill");
+        fill.style.width = index < openedStoryIndex ? "100%" : "0%";
+        bar.appendChild(fill);
+        return bar;
+    }));
+
+    storyElapsed = 0;
+    storyLastTick = performance.now();
+    playStoryMedia();
+    storyTimer = requestAnimationFrame(tickStory);
+}
+
+function tickStory(now) {
+    const video = $("viewStoryVideo");
+    const isVideo = currentStory().media.type === "video";
+    const step = Math.min(Math.max(now - storyLastTick, 0), 100) / 1000;
+    let progress;
+
+    storyLastTick = now;
+
+    if (storyHeld()) {
+        video.pause();
+        storyMusic.pause();
+    } else {
+        if ((isVideo && video.paused && !video.ended) || (currentStory().music?.url && storyMusic.paused && !storyMusic.ended)) {
+            playStoryMedia();
+        }
+        storyElapsed += step;
+    }
+
+    if (isVideo && !video.error) {
+        const length = Math.min(video.duration || MAX_VIDEO_SECONDS, MAX_VIDEO_SECONDS);
+        progress = video.ended ? 1 : video.currentTime / length;
+    } else {
+        progress = storyElapsed / PHOTO_SECONDS;
+    }
+
+    const fill = $("viewerProgress").children[openedStoryIndex]?.firstChild;
+    if (fill) fill.style.width = Math.min(progress, 1) * 100 + "%";
+
+    if (progress >= 1) return nextStory();
+    storyTimer = requestAnimationFrame(tickStory);
+}
+
+function nextStory() {
     if (openedStoryIndex < openedStoryUser.stories.length - 1) {
         openedStoryIndex++;
         showOpenedStory();
     } else {
         closeStoryViewer();
     }
+}
+
+// Clicking the photo/video moves to the next story
+$("viewerStage").addEventListener("click", () => {
+    if (openedStoryUser) nextStory();
 });
 
+function drawStoryLike() {
+    const story = currentStory();
+    const button = $("storyLikeButton");
+
+    button.classList.toggle("liked", story.isLiked);
+    button.replaceChildren(icon("heart", story.isLiked ? "solid" : "regular"));
+    if (openedStoryUser._id === me._id && story.likeCount) {
+        button.appendChild(el("span", "", story.likeCount));
+    }
+}
+
+$("storyLikeButton").addEventListener("click", function () {
+    const story = currentStory();
+
+    run(this, async () => {
+        const { data } = await StoryAPI.toggleLike(story._id);
+        story.likeCount += data.isLiked ? 1 : -1;
+        story.isLiked = data.isLiked;
+        if (currentStory() === story) {
+            drawStoryLike();
+            pop(this);
+        }
+    });
+});
+
+$("storyReplyForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+
+    const input = $("storyReplyInput");
+    const text = input.value.trim();
+    if (!text) return;
+
+    run(this.querySelector("button"), async () => {
+        await StoryAPI.reply(currentStory()._id, text);
+        input.value = "";
+        input.blur();
+        $("storyToast").classList.remove("hidden");
+        setTimeout(() => $("storyToast").classList.add("hidden"), 2500);
+    });
+});
+
+$("storyMuteButton").addEventListener("click", () => {
+    storyMuted = !storyMuted;
+    drawStoryControls();
+});
+
+$("storyPauseButton").addEventListener("click", () => {
+    storyPaused = !storyPaused;
+    drawStoryControls();
+});
+
+$("storyShareButton").addEventListener("click", () => openShareMenu(currentStory().media.url));
+
+$("storyMenuButton").addEventListener("click", () => {
+    const story = currentStory();
+
+    openActionMenu(openedStoryUser._id === me._id
+        ? [{ label: "Delete", danger: true, action: () => deleteStory(story) }]
+        : [{ label: "Copy link", action: () => copyLink(story.media.url) }]);
+});
+
+function deleteStory(story) {
+    if (!confirm("Delete this story?")) return;
+    if (!confirm("This permanently deletes the story. Delete permanently?")) return;
+
+    run(null, async () => {
+        await StoryAPI.remove(story._id);
+        closeStoryViewer();
+        await loadStories();
+    });
+}
+
 function closeStoryViewer() {
+    stopStory();
     $("storyViewer").classList.add("hidden");
+    $("storyReplyInput").value = "";
+    $("storyReplyInput").blur();
     openedStoryUser = null;
 }
 
@@ -310,6 +688,13 @@ async function loadFeed() {
     data.forEach((post) => list.appendChild(postCard(post)));
 }
 
+// Small bounce after a like or save
+function pop(button) {
+    button.classList.remove("pop");
+    void button.offsetWidth;
+    button.classList.add("pop");
+}
+
 // Like and save buttons redraw only themselves, so videos keep playing
 function likeButton(post, className, iconName, activeClass) {
     const button = el("button", className);
@@ -328,6 +713,7 @@ function likeButton(post, className, iconName, activeClass) {
         post.isLiked = data.isLiked;
         post.likeCount = data.likeCount;
         draw();
+        pop(button);
     });
 
     draw();
@@ -348,6 +734,7 @@ function saveButton(post, className, withLabel) {
         const { data } = await PostAPI.toggleSave(post._id);
         post.isSaved = data.isSaved;
         draw();
+        pop(button);
     });
 
     draw();
@@ -373,16 +760,58 @@ function commentBox(post, countElement, listClass, rowClass) {
     input.placeholder = "Add a comment...";
     send.type = "button";
 
+    let replyTo = null;
+
+    const commentThread = (comment, line) => {
+        const item = el("div", comment.parent ? "commentItem commentReply" : "commentItem");
+        const main = el("div", "commentMain");
+        const reply = el("button", "commentAction", "Reply");
+        const like = el("button", "commentHeart");
+
+        const draw = () => {
+            like.classList.toggle("liked", comment.isLiked);
+            like.title = comment.isLiked ? "Unlike" : "Like";
+            like.replaceChildren(icon("heart", comment.isLiked ? "solid" : "regular"));
+            if (comment.likeCount) like.appendChild(el("span", "", comment.likeCount));
+        };
+
+        like.type = reply.type = "button";
+        like.onclick = () => run(like, async () => {
+            const { data } = await PostAPI.toggleCommentLike(comment._id);
+            Object.assign(comment, data);
+            draw();
+            pop(like);
+        });
+        reply.onclick = () => {
+            const name = comment.owner?.username || "user";
+            replyTo = { id: comment._id, prefix: "@" + name + " " };
+            input.value = replyTo.prefix;
+            input.focus();
+        };
+
+        draw();
+        main.append(line(comment), reply);
+        item.append(main, like);
+        return item;
+    };
+
     const load = async () => {
         const { data } = await PostAPI.getComments(post._id);
         list.innerHTML = "";
 
         if (!data.length) list.appendChild(el("p", "muted", "No comments yet."));
 
-        data.forEach((comment) => {
-            const line = el("p", "comment");
-            line.append(el("b", "", (comment.owner?.username || "user") + " "), comment.content);
-            list.appendChild(line);
+        const line = (comment) => {
+            const item = el("p", "comment");
+            item.append(el("b", "", (comment.owner?.username || "user") + " "), comment.content);
+            return item;
+        };
+
+        // Oldest reply first, directly under its comment
+        data.filter((comment) => !comment.parent).forEach((comment) => {
+            list.appendChild(commentThread(comment, line));
+            data.filter((reply) => reply.parent === comment._id).reverse()
+                .forEach((reply) => list.appendChild(commentThread(reply, line)));
         });
 
         post.commentCount = data.length;
@@ -394,7 +823,10 @@ function commentBox(post, countElement, listClass, rowClass) {
         if (!text) return;
 
         run(send, async () => {
-            await PostAPI.addComment(post._id, text);
+            // It is a reply only while the @name is still there
+            const parentId = replyTo && text.startsWith(replyTo.prefix.trim()) ? replyTo.id : undefined;
+            await PostAPI.addComment(post._id, text, parentId);
+            replyTo = null;
             input.value = "";
             await load();
         });
@@ -415,6 +847,15 @@ function postCard(post) {
         el("b", "", post.owner?.name || post.owner?.username || "Deleted user")
     );
 
+    if (post.owner?._id === me?._id) {
+        const more = el("button", "postMenuButton");
+        more.type = "button";
+        more.title = "More options";
+        more.appendChild(icon("ellipsis-vertical"));
+        more.onclick = () => openActionMenu([{ label: "Delete", danger: true, action: () => deletePost(post) }]);
+        user.appendChild(more);
+    }
+
     const media = el("div", "postMedia");
     post.media.forEach((item) => media.appendChild(mediaElement(item, post.caption)));
 
@@ -433,10 +874,10 @@ function postCard(post) {
 
     const actions = el("div", "postActions");
     actions.append(
-        likeButton(post, "actionButton", "thumbs-up", "liked"),
+        likeButton(post, "actionButton", "heart", "liked"),
         comments,
         share,
-        saveButton(post, "actionButton saveButton", false)
+        saveButton(post, "actionButton saveButton", true)
     );
 
     const caption = el("p", "caption");
@@ -494,6 +935,45 @@ function copyPostLink() {
 // REELS
 // ======================================================
 
+let reelsMuted = false;
+
+// A reel that is scrolled out of view stops playing
+const reelWatcher = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+        if (entry.intersectionRatio < 0.5) entry.target.pause();
+    });
+}, { threshold: 0.5 });
+
+function reelControls(video) {
+    const play = el("button", "reelPlayToggle");
+    const speaker = el("button", "reelSoundButton");
+
+    const draw = () => {
+        video.muted = reelsMuted;
+        speaker.replaceChildren(icon(reelsMuted ? "volume-xmark" : "volume-high"));
+        speaker.title = reelsMuted ? "Turn sound on" : "Turn sound off";
+    };
+
+    play.type = speaker.type = "button";
+    play.setAttribute("aria-label", "Play or pause");
+    play.onclick = () => {
+        if (!video.paused) return video.pause();
+
+        document.querySelectorAll("#reelsList video").forEach((other) => other.pause());
+        video.muted = reelsMuted;
+        video.play().catch(() => {});
+    };
+    speaker.onclick = () => {
+        reelsMuted = !reelsMuted;
+        document.querySelectorAll("#reelsList video").forEach((other) => { other.muted = reelsMuted; });
+        document.querySelectorAll(".reelSoundButton").forEach((button) => button.dispatchEvent(new Event("redraw")));
+    };
+    speaker.addEventListener("redraw", draw);
+
+    draw();
+    return [play, speaker];
+}
+
 async function loadReels() {
     const { data } = await PostAPI.getReels();
     const list = $("reelsList");
@@ -529,7 +1009,11 @@ function reelCard(reel) {
     info.append(userRow, el("p", "reelCaption", reel.caption || ""));
 
     const videoWrap = el("div", "reelVideoWrap");
-    videoWrap.appendChild(mediaElement(reel.media[0]));
+    const video = mediaElement(reel.media[0]);
+    video.controls = false;
+    video.loop = true;
+    videoWrap.append(video, ...reelControls(video));
+    reelWatcher.observe(video);
 
     const closePanels = () => box.querySelectorAll(".reelCommentPanel, .reelShareMenu").forEach((p) => p.remove());
 
@@ -607,6 +1091,9 @@ async function loadMe() {
     $("followersCount").textContent = me.followers.length;
     $("followingCount").textContent = me.following.length;
     fillAvatar($("profilePhoto"), me);
+    $("coverImage").classList.toggle("hidden", !me.coverimage);
+    if (me.coverimage) $("coverImage").src = me.coverimage;
+    else $("coverImage").removeAttribute("src");
 }
 
 function fillGrid(container, posts) {
@@ -614,7 +1101,12 @@ function fillGrid(container, posts) {
 
     posts.forEach((post) => {
         const item = el("div", "profilePostItem");
-        item.appendChild(mediaElement(post.media[0], post.caption));
+        const media = mediaElement(post.media[0], post.caption);
+        media.controls = false;
+        item.appendChild(media);
+        item.tabIndex = 0;
+        item.onclick = () => openPostViewer(post);
+        item.onkeydown = (event) => { if (event.key === "Enter") openPostViewer(post); };
         container.appendChild(item);
     });
 }
@@ -632,6 +1124,67 @@ async function loadProfile() {
         saved.data.length > 0 || $("savedPosts").classList.contains("hidden")
     );
 }
+
+// Larger view of a profile post
+function openPostViewer(post) {
+    $("postViewerBody").replaceChildren(postCard(post));
+    $("postViewer").classList.remove("hidden");
+}
+
+function closePostViewer() {
+    $("postViewer").classList.add("hidden");
+    $("postViewerBody").replaceChildren();
+    loadProfile().catch((error) => console.error(error));
+}
+
+function deletePost(post) {
+    // Two separate confirmations before anything is removed
+    if (!confirm("Delete this post?")) return;
+    if (!confirm("This permanently deletes the post and its comments. It cannot be undone. Delete permanently?")) return;
+
+    run(null, async () => {
+        await PostAPI.deletePost(post._id);
+        if (!$("postViewer").classList.contains("hidden")) closePostViewer();
+        await loadFeed();
+    });
+}
+
+// Small menu with the given choices and Cancel
+function openActionMenu(items) {
+    const close = () => $("actionMenu").classList.add("hidden");
+
+    $("actionMenuList").replaceChildren(...[...items, { label: "Cancel" }].map((item) => {
+        const button = el("button", item.danger ? "danger" : "", item.label);
+        button.type = "button";
+        button.onclick = () => { close(); item.action?.(); };
+        return button;
+    }));
+    $("actionMenu").classList.remove("hidden");
+}
+
+// Closes a window when the dark area outside it is clicked
+function closeOnOutsideClick(id, close) {
+    let pressedOutside = false;
+    $(id).addEventListener("pointerdown", (event) => { pressedOutside = event.target === $(id); });
+    $(id).addEventListener("click", (event) => {
+        if (pressedOutside && event.target === $(id)) close();
+    });
+}
+
+closeOnOutsideClick("postViewer", closePostViewer);
+closeOnOutsideClick("actionMenu", () => $("actionMenu").classList.add("hidden"));
+closeOnOutsideClick("storyViewer", () => closeStoryViewer());
+
+$("coverImageInput").addEventListener("change", function () {
+    const file = this.files[0];
+    if (!file) return;
+
+    run(document.querySelector(".coverAddButton"), async () => {
+        this.value = "";
+        await UserAPI.updateCoverImage(file);
+        await loadMe();
+    });
+});
 
 function selectProfileTab(saved) {
     $("profilePosts").classList.toggle("hidden", saved);
@@ -909,6 +1462,17 @@ loadMe()
     let reelScrollLocked = false;
 
     reelsList.addEventListener("wheel", function (event) {
+        const panel = event.target.closest(".reelCommentPanel");
+
+        if (panel) {
+            const list = panel.querySelector(".reelCommentsList");
+            const canScroll = list.contains(event.target) && (event.deltaY > 0
+                ? list.scrollTop + list.clientHeight < list.scrollHeight - 1
+                : list.scrollTop > 0);
+            if (!canScroll) event.preventDefault();
+            return;
+        }
+
         const reelBoxes = Array.from(reelsList.querySelectorAll(".reelBox"));
 
         if (reelBoxes.length <= 1 || Math.abs(event.deltaY) < 4) {

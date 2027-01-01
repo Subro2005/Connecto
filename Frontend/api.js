@@ -85,6 +85,7 @@ const UserAPI = {
     getMyProfile: () => get("/user/me"),
     updateMyProfile: (changes) => patch("/user/change-profile", changes),
     updateProfileImage: (file) => patch("/user/profile-image", formData({ profileImage: file })),
+    updateCoverImage: (file) => patch("/user/cover-image", formData({ coverImage: file })),
     searchUsers: (query) => get("/search/users?query=" + encodeURIComponent(query)),
     followUser: (id) => post("/user/follow/" + id),
     unfollowUser: (id) => apiRequest("/user/unfollow/" + id, { method: "DELETE" })
@@ -99,14 +100,19 @@ const PostAPI = {
     createReel: (file, caption) => post("/reels/create-reel", formData({ video: file, caption })),
     toggleLike: (id) => post("/post/like/" + id),
     toggleSave: (id) => post("/post/save/" + id),
-    addComment: (id, content) => post("/comment/" + id, { content }),
+    deletePost: (id) => apiRequest("/post/delete/" + id, { method: "DELETE" }),
+    addComment: (id, content, parentId) => post("/comment/" + id, { content, parentId }),
+    toggleCommentLike: (commentId) => post("/comment/like/" + commentId),
     getComments: (id) => get("/comment/" + id)
 };
 
 const StoryAPI = {
     getStories: () => get("/story/stories"),
-    createStory: (file, overlayText, caption) =>
-        post("/story/create-story", formData({ media: file, overlayText, caption }))
+    createStory: ({ media, music, ...fields }) =>
+        post("/story/create-story", formData(music ? { ...fields, media, music } : { ...fields, media })),
+    remove: (id) => apiRequest("/story/delete-story/" + id, { method: "DELETE" }),
+    toggleLike: (id) => post("/story/like/" + id),
+    reply: (id, text) => post("/story/reply/" + id, { text })
 };
 
 const MessageAPI = {

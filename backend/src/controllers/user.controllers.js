@@ -547,6 +547,43 @@ try {
         );
 });
 
+const updateCoverImage = asyncHandler(async (req, res) => {
+
+    if (!req.file) {
+        throw new Apierror(400, "Cover image is required");
+    }
+
+    let upload;
+
+    try {
+        if (!req.file.mimetype.startsWith("image/")) {
+            throw new Apierror(400, "Cover image must be an image");
+        }
+
+        upload = await cloudinary.uploader.upload(req.file.path, { folder: "Connecto/covers" });
+    } finally {
+        await unlink(req.file.path).catch(() => {});
+    }
+
+    const oldPublicId = req.user.coverimagepublicid;
+
+    const updateduser = await User.findByIdAndUpdate(
+        req.user._id,
+        { $set: { coverimage: upload.secure_url, coverimagepublicid: upload.public_id } },
+        { new: true }
+    ).select("-password -refreshToken");
+
+    if (oldPublicId) {
+        await cloudinary.uploader.destroy(oldPublicId).catch((error) => {
+            console.error("Old cover image deletion failed:", error);
+        });
+    }
+
+    return res.status(200).json(
+        new ApiResponse(200, updateduser, "Cover image updated successfully")
+    );
+});
+
 const followUser = asyncHandler(async (req, res) => {
 
     // My ID
@@ -659,6 +696,7 @@ export {
     changePassword,
     changeProfile,
     updateProfileImage,
+    updateCoverImage,
     followUser,
     unfollowUser,
 }

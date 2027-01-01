@@ -46,6 +46,16 @@ const userSchema = new mongoose.Schema(
       default: "",
     },
 
+    coverimage: {
+      type: String,
+      default: "",
+    },
+
+    coverimagepublicid: {
+      type: String,
+      default: "",
+    },
+
     followers: [
       {
         type: mongoose.Schema.Types.ObjectId,
@@ -99,6 +109,7 @@ userSchema.set("toJSON", {
     delete ret.resetPasswordToken;
     delete ret.resetPasswordExpiry;
     delete ret.profileimagepublicid;
+    delete ret.coverimagepublicid;
     return ret;
   },
 });

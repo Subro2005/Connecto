@@ -26,7 +26,23 @@ const addComment = asyncHandler(async (req, res) => {
         throw new Apierror(404, "Post not found");
     }
 
+    let parent = null;
+    const { parentId } = req.body;
+
+    if (parentId) {
+        const target = mongoose.Types.ObjectId.isValid(parentId)
+            && await Comment.findOne({ _id: parentId, post: postId });
+
+        if (!target) {
+            throw new Apierror(404, "Comment not found");
+        }
+
+        // A reply to a reply stays under the first comment
+        parent = target.parent || target._id;
+    }
+
     const comment = await Comment.create({
+        parent,
         owner: req.user._id,
         post: postId,
         content: content.trim()
@@ -66,7 +82,11 @@ const getPostComments = asyncHandler(async (req, res) => {
     return res.status(200).json(
         new ApiResponse(
             200,
-            comments,
+            comments.map((comment) => ({
+                ...comment.toObject(),
+                likeCount: comment.likes.length,
+                isLiked: comment.likes.some((id) => String(id) === String(req.user._id))
+            })),
             "Comments fetched successfully"
         )
     );
@@ -128,6 +148,7 @@ const deleteComment = asyncHandler(async (req, res) => {
         throw new Apierror(403, "You cannot delete this comment");
     }
 
+    await Comment.deleteMany({ parent: comment._id });
     await comment.deleteOne();
 
     return res.status(200).json(
@@ -140,7 +161,37 @@ const deleteComment = asyncHandler(async (req, res) => {
 });
 
 
+const toggleCommentLike = asyncHandler(async (req, res) => {
+
+    const { commentId } = req.params;
+
+    const comment = mongoose.Types.ObjectId.isValid(commentId)
+        && await Comment.findById(commentId);
+
+    if (!comment) {
+        throw new Apierror(404, "Comment not found");
+    }
+
+    const alreadyLiked = comment.likes.some((id) => String(id) === String(req.user._id));
+
+    const updated = await Comment.findByIdAndUpdate(
+        commentId,
+        alreadyLiked ? { $pull: { likes: req.user._id } } : { $addToSet: { likes: req.user._id } },
+        { new: true }
+    );
+
+    return res.status(200).json(
+        new ApiResponse(
+            200,
+            { likeCount: updated.likes.length, isLiked: !alreadyLiked },
+            alreadyLiked ? "Comment unliked" : "Comment liked"
+        )
+    );
+});
+
+
 export {
+    toggleCommentLike,
     addComment,
     getPostComments,
     updateComment,
